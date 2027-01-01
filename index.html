@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>จำลองระดับน้ำในถัง (มีเส้นระดับ + จุดสว่างข้างถัง)</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --water: #38bdf8;
+      --water-dark: #0284c7;
+      --rim: #cbd5e1;
+      --line: rgba(248, 250, 252, 0.35);
+      --danger: #f87171;
+      --ok: #4ade80;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, sans-serif;
+      padding: 24px;
+    }
+
+    .app {
+      width: 100%;
+      max-width: 620px;
+      background: var(--card);
+      border-radius: 20px;
+      padding: 24px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+      display: grid;
+      gap: 20px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 1.35rem;
+    }
+
+    .subtitle {
+      margin: 4px 0 0;
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+
+    .controls {
+      display: grid;
+      gap: 12px;
+    }
+
+    .field {
+      display: grid;
+      gap: 6px;
+    }
+
+    .input-row {
+      display: flex;
+      gap: 8px;
+    }
+
+    input[type="number"] {
+      flex: 1;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid #334155;
+      background: #0f172a;
+      color: var(--text);
+      font-size: 1rem;
+    }
+
+    button {
+      padding: 10px 16px;
+      border: 0;
+      border-radius: 10px;
+      background: var(--water-dark);
+      color: white;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    button:hover {
+      filter: brightness(1.08);
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--water);
+    }
+
+    .error {
+      min-height: 20px;
+      color: var(--danger);
+      font-size: 0.9rem;
+    }
+
+    .stage {
+      display: grid;
+      grid-template-columns: 270px 1fr;
+      gap: 20px;
+      align-items: center;
+    }
+
+    /* พื้นที่ถัง + เส้นระดับ + จุดสว่างข้างถัง */
+    .tank-assembly {
+      position: relative;
+      width: 260px;
+      height: 240px;
+      margin: 0 auto;
+    }
+
+    .cylinder {
+      position: relative;
+      width: 160px;
+      height: 230px;
+      margin-top: 5px;
+    }
+
+    .cylinder-body {
+      position: relative;
+      top: 16px;
+      width: 100%;
+      height: calc(100% - 32px);
+      border-left: 3px solid var(--rim);
+      border-right: 3px solid var(--rim);
+      background: rgba(15, 23, 42, 0.55);
+      overflow: hidden;
+      z-index: 1;
+    }
+
+    .water {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 0%;
+      background: linear-gradient(180deg, rgba(56, 189, 248, 0.85), rgba(2, 132, 199, 0.95));
+      transition: height 0.25s ease;
+    }
+
+    .cap {
+      position: absolute;
+      left: 0;
+      right: 0;
+      height: 32px;
+      border-radius: 50%;
+      border: 3px solid var(--rim);
+    }
+
+    .cap-top {
+      top: 0;
+      background: rgba(148, 163, 184, 0.18);
+      z-index: 3;
+    }
+
+    .cap-bottom {
+      bottom: 0;
+      border-bottom: 4px solid var(--rim);
+      background: var(--water-dark);
+      z-index: 0;
+    }
+
+    /* เส้นแบ่งระดับด้านในตัวถัง */
+    .level-line {
+      position: absolute;
+      left: 0;
+      right: 0;
+      border-top: 1.5px dashed var(--line);
+      z-index: 2;
+      pointer-events: none;
+    }
+
+    .level-line::after {
+      content: attr(data-label);
+      position: absolute;
+      right: 6px;
+      top: -16px;
+      font-size: 0.7rem;
+      color: rgba(248, 250, 252, 0.8);
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
+    }
+
+    /* จุดวงกลมข้างถัง (เรียงตามระดับ 25%, 50%, 75%, 100%) */
+    .side-markers {
+      position: absolute;
+      top: 21px; /* ตรงกับขอบบนของ cylinder-body */
+      left: 160px;
+      width: 100px;
+      height: 198px; /* 230 - 32 */
+    }
+
+    .marker {
+      position: absolute;
+      left: 0;
+      transform: translateY(-50%);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .marker-bridge {
+      width: 14px;
+      height: 2px;
+      background: #475569;
+      transition: background 0.2s ease;
+    }
+
+    .marker-dot {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #334155;
+      border: 2px solid #64748b;
+      transition: all 0.25s ease;
+    }
+
+    .marker-text {
+      font-size: 0.78rem;
+      color: var(--muted);
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .marker.on .marker-bridge {
+      background: var(--ok);
+    }
+
+    .marker.on .marker-dot {
+      background: var(--ok);
+      border-color: #dcfce7;
+      box-shadow: 0 0 12px rgba(74, 222, 128, 0.9);
+    }
+
+    .marker.on .marker-text {
+      color: #dcfce7;
+    }
+
+    .stats {
+      display: grid;
+      gap: 10px;
+    }
+
+    .stat-box {
+      background: #0f172a;
+      border-radius: 12px;
+      padding: 12px 14px;
+    }
+
+    .stat-label {
+      color: var(--muted);
+      font-size: 0.82rem;
+    }
+
+    .stat-value {
+      font-size: 1.05rem;
+      font-weight: 700;
+      margin-top: 2px;
+    }
+
+    .status-text {
+      color: var(--muted);
+      font-size: 0.92rem;
+      margin-top: 6px;
+    }
+
+    @media (max-width: 560px) {
+      .stage {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <div>
+      <h1>จำลองระดับน้ำในถัง</h1>
+      <p class="subtitle">มีเส้นแบ่งระดับในถัง + จุดวงกลมข้างถังที่จะสว่างเมื่อน้ำถึงจุดนั้น</p>
+    </div>
+
+    <div class="controls">
+      <div class="field">
+        <label for="bucketInput">Enter your amount for bucket (ml)</label>
+        <input id="bucketInput" type="number" min="1" step="1" value="1000" />
+      </div>
+
+      <div class="field">
+        <label for="choiceInput">1. Enter your amount in bucket (ml)</label>
+        <div class="input-row">
+          <input id="choiceInput" type="number" min="0" step="any" value="250" />
+          <button id="applyBtn" type="button">อัปเดต</button>
+        </div>
+        <input id="sliderInput" type="range" min="0" max="1000" step="1" value="250" />
+      </div>
+
+      <div id="errorMsg" class="error"></div>
+    </div>
+
+    <section class="stage">
+      <div class="tank-assembly">
+        <div class="cylinder" aria-label="ภาพถังทรงกระบอก">
+          <div class="cap cap-top"></div>
+          <div class="cylinder-body">
+            <!-- เส้นแบ่งระดับด้านใน -->
+            <div class="level-line" style="bottom: 25%;" data-label="25%"></div>
+            <div class="level-line" style="bottom: 50%;" data-label="50%"></div>
+            <div class="level-line" style="bottom: 75%;" data-label="75%"></div>
+            <div class="level-line" style="bottom: 100%;" data-label="100%"></div>
+
+            <div id="waterFill" class="water"></div>
+          </div>
+          <div class="cap cap-bottom"></div>
+        </div>
+
+        <!-- จุดวงกลมข้างถัง -->
+        <div class="side-markers" aria-label="จุดบอกระดับข้างถัง">
+          <div class="marker" data-threshold="100" style="top: 0%;">
+            <span class="marker-bridge"></span>
+            <span class="marker-dot"></span>
+            <span class="marker-text">100%</span>
+          </div>
+          <div class="marker" data-threshold="75" style="top: 25%;">
+            <span class="marker-bridge"></span>
+            <span class="marker-dot"></span>
+            <span class="marker-text">75%</span>
+          </div>
+          <div class="marker" data-threshold="50" style="top: 50%;">
+            <span class="marker-bridge"></span>
+            <span class="marker-dot"></span>
+            <span class="marker-text">50%</span>
+          </div>
+          <div class="marker" data-threshold="25" style="top: 75%;">
+            <span class="marker-bridge"></span>
+            <span class="marker-dot"></span>
+            <span class="marker-text">25%</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="stats">
+        <div class="stat-box">
+          <div class="stat-label">สรุประดับน้ำ</div>
+          <div id="summaryText" class="stat-value">น้ำ: 250/1000 ml (25.0%) | ขาดอีก: 750 ml</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">สถานะไฟตามเกณฑ์</div>
+          <div id="statusText" class="status-text"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const HEIGHT = 10;
+    const BUCKET_KEY = "tank_bucket_ml";
+    const CHOICE_KEY = "tank_choice_ml";
+
+    const bucketInput = document.getElementById("bucketInput");
+    const choiceInput = document.getElementById("choiceInput");
+    const sliderInput = document.getElementById("sliderInput");
+    const applyBtn = document.getElementById("applyBtn");
+    const errorMsg = document.getElementById("errorMsg");
+    const waterFill = document.getElementById("waterFill");
+    const summaryText = document.getElementById("summaryText");
+    const statusText = document.getElementById("statusText");
+    const markers = [...document.querySelectorAll(".marker")];
+
+    function getStatus(filledPct) {
+      if (filledPct < 25) return "<1 (ต่ำกว่า 25%)";
+      if (filledPct < 50) return "ไฟติดดวงที่ 1 (25% - 49%)";
+      if (filledPct < 75) return "ไฟติดดวงที่ 2 (50% - 74%)";
+      if (filledPct < 100) return "ไฟติดดวงที่ 3 (75% - 99%)";
+      return "ไฟติดดวงที่ 4 (100%)";
+    }
+
+    function drawCylinderTank(capacityMl, currentMl) {
+      const ratio = capacityMl <= 0
+        ? 0
+        : Math.max(0, Math.min(1, currentMl / capacityMl));
+
+      const fillRows = Math.round(ratio * HEIGHT);
+      const visualHeightPct = (fillRows / HEIGHT) * 100;
+
+      const pct = ratio * 100;
+      const remainingMl = Math.max(0, capacityMl - currentMl);
+
+      waterFill.style.height = `${visualHeightPct}%`;
+      summaryText.textContent =
+        `น้ำ: ${currentMl}/${capacityMl} ml (${pct.toFixed(1)}%) | ขาดอีก: ${remainingMl} ml`;
+
+      // จุดวงกลมข้างถังจะสว่างเมื่อระดับน้ำถึงหรือเกินจุดนั้น
+      markers.forEach((marker) => {
+        const threshold = Number(marker.dataset.threshold);
+        marker.classList.toggle("on", pct >= threshold);
+      });
+
+      const status = getStatus(pct);
+      statusText.textContent = `สถานะ: ${status}`;
+    }
+
+    function updateFromInputs() {
+      const bucket = Number(bucketInput.value);
+      const choice = Number(choiceInput.value);
+
+      if (!Number.isFinite(bucket) || bucket <= 0) {
+        errorMsg.textContent = "ความจุถังต้องมากกว่า 0 ml";
+        return;
+      }
+      if (!Number.isFinite(choice)) {
+        errorMsg.textContent = "กรุณากรอกปริมาณน้ำให้ถูกต้อง";
+        return;
+      }
+      if (choice < 0) {
+        errorMsg.textContent = "ปริมาณต้องไม่ต่ำกว่า 0 ml";
+        return;
+      }
+      if (choice > bucket) {
+        errorMsg.textContent = `ปริมาณเกินความจุถัง (${bucket} ml)`;
+        return;
+      }
+
+      errorMsg.textContent = "";
+      localStorage.setItem(BUCKET_KEY, String(bucket));
+      localStorage.setItem(CHOICE_KEY, String(choice));
+
+      sliderInput.max = String(bucket);
+      sliderInput.value = String(Math.round(choice));
+
+      drawCylinderTank(bucket, choice);
+    }
+
+    applyBtn.addEventListener("click", updateFromInputs);
+    bucketInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") updateFromInputs();
+    });
+    choiceInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") updateFromInputs();
+    });
+    bucketInput.addEventListener("change", () => {
+      const bucket = Number(bucketInput.value);
+      if (Number.isFinite(bucket) && bucket > 0) {
+        sliderInput.max = String(bucket);
+        if (Number(choiceInput.value) > bucket) {
+          choiceInput.value = String(bucket);
+        }
+      }
+      updateFromInputs();
+    });
+    sliderInput.addEventListener("input", () => {
+      choiceInput.value = sliderInput.value;
+      updateFromInputs();
+    });
+
+    const savedBucket = localStorage.getItem(BUCKET_KEY);
+    const savedChoice = localStorage.getItem(CHOICE_KEY);
+    if (savedBucket !== null) bucketInput.value = savedBucket;
+    if (savedChoice !== null) choiceInput.value = savedChoice;
+
+    updateFromInputs();
+  </script>
+</body>
+</html>
